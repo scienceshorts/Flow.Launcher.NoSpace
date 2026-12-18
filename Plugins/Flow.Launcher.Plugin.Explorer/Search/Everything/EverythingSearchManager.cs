@@ -30,7 +30,7 @@ namespace Flow.Launcher.Plugin.Explorer.Search.Everything
 
             if (!string.IsNullOrWhiteSpace(search) && !search.Contains(':') && !search.Contains(' ') && !search.Contains('*'))
             {
-                search = $"fz:{search}";
+                search = $"*{string.Join("*", search.ToCharArray())}*";
             }
 
             var option = new EverythingSearchOption(search,
