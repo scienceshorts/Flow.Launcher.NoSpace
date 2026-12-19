@@ -22,26 +22,55 @@ namespace Flow.Launcher.Plugin.Explorer.Search.Everything
         }
 
         public async IAsyncEnumerable<SearchResult> SearchAsync(string search, [EnumeratorCancellation] CancellationToken token)
+{
+    await EnsureAvailableAsync(token);
+
+    if (token.IsCancellationRequested)
+        yield break;
+
+    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    int yieldedCount = 0;
+
+    // 1. Exact/substring pass first
+    var exactOption = new EverythingSearchOption(search,
+        Settings.SortOption,
+        MaxCount: Settings.MaxResult,
+        IsFullPathSearch: Settings.EverythingSearchFullPath,
+        IsRunCounterEnabled: Settings.EverythingEnableRunCount);
+
+    await foreach (var result in api.SearchAsync(exactOption, token))
+    {
+        if (seen.Add(result.FullPath))
         {
-            await EnsureAvailableAsync(token);
-
-            if (token.IsCancellationRequested)
-                yield break;
-
-            if (!string.IsNullOrWhiteSpace(search) && !search.Contains(':') && !search.Contains(' ') && !search.Contains('*'))
-            {
-                search = $"*{string.Join("*", search.ToCharArray())}*";
-            }
-
-            var option = new EverythingSearchOption(search,
-                Settings.SortOption,
-                MaxCount: Settings.MaxResult,
-                IsFullPathSearch: Settings.EverythingSearchFullPath,
-                IsRunCounterEnabled: Settings.EverythingEnableRunCount);
-
-            await foreach (var result in api.SearchAsync(option, token))
-                yield return result;
+            yieldedCount++;
+            yield return result;
         }
+    }
+
+    // 2. Fuzzy pass only if there's room left and it's a plain single-word query
+    if (!token.IsCancellationRequested &&
+        yieldedCount < Settings.MaxResult &&
+        !string.IsNullOrWhiteSpace(search) &&
+        !search.Contains(':') &&
+        !search.Contains(' ') &&
+        !search.Contains('*'))
+    {
+        var fuzzySearch = $"*{string.Join("*", search.ToCharArray())}*";
+        var fuzzyOption = new EverythingSearchOption(fuzzySearch,
+            Settings.SortOption,
+            MaxCount: Settings.MaxResult - yieldedCount,
+            IsFullPathSearch: Settings.EverythingSearchFullPath,
+            IsRunCounterEnabled: Settings.EverythingEnableRunCount);
+
+        await foreach (var result in api.SearchAsync(fuzzyOption, token))
+        {
+            if (seen.Add(result.FullPath))
+            {
+                yield return result;
+            }
+        }
+    }
+}
 
         public async IAsyncEnumerable<SearchResult> ContentSearchAsync(string plainSearch, string contentSearch,
             [EnumeratorCancellation] CancellationToken token)
